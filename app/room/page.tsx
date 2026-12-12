@@ -88,9 +88,7 @@ function RoomInner() {
       </header>
 
       <div className="notice">
-        Live class connection. Participants are informed when
-        an admin monitor joins. Do not share personal contact
-        details in class.
+        Live Class Connection. Participants are informed that AI is monitoring this class. Do not share personal details in class.
       </div>
 
       <LiveKitRoom

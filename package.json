@@ -10,6 +10,7 @@
   "dependencies": {
     "@livekit/components-react": "^2.9.3",
     "@livekit/components-styles": "^1.1.6",
+    "@supabase/supabase-js": "^2.120.0",
     "cloudinary": "^2.11.0",
     "jose": "^6.3.1",
     "livekit-client": "^2.15.6",

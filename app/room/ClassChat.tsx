@@ -14,6 +14,17 @@ type FileInfo = {
   mimeType: string;
 };
 
+type SavedMessage = {
+  id: number | string;
+  meeting_id: string;
+  sender_identity: string;
+  sender_name: string;
+  sender_role: string;
+  message_text: string;
+  attachment: FileInfo | null;
+  created_at: string;
+};
+
 const FILE_PREFIX = '__OTT_FILE__:';
 
 const allowedTypes = [
@@ -39,33 +50,98 @@ export default function ClassChat({
   role: string;
 }) {
   const { chatMessages, send, isSending } = useChat();
+
   const [message, setMessage] = useState('');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [history, setHistory] = useState<SavedMessage[]>([]);
   const [downloadUrls, setDownloadUrls] = useState<Record<string, string>>({});
+
   const fileInput = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  // Load saved messages from Supabase
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadHistory() {
+      try {
+        const response = await fetch(
+          `/api/chat?meeting=${encodeURIComponent(room)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            cache: 'no-store',
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || 'History load failed');
+        }
+
+        if (!cancelled) {
+          setHistory(data.messages || []);
+        }
+      } catch (err) {
+        console.error('Chat history error:', err);
+        if (!cancelled) {
+          setError('Chat history load nahi hui. Connection check karo.');
+        }
+      }
+    }
+
+    loadHistory();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [room, token, chatMessages]);
+
+  // Scroll to latest message
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages]);
+  }, [history, chatMessages]);
 
-  // Secure download links for files shared in this room
+  // Prepare secure download links for saved and live attachments
   useEffect(() => {
     let cancelled = false;
 
     async function loadFileLinks() {
+      const files: FileInfo[] = [];
+
+      for (const saved of history) {
+        if (saved.attachment) {
+          files.push(saved.attachment);
+        } else if (saved.message_text.startsWith(FILE_PREFIX)) {
+          try {
+            files.push(
+              JSON.parse(saved.message_text.slice(FILE_PREFIX.length))
+            );
+          } catch {
+            // Ignore invalid attachment data
+          }
+        }
+      }
+
       for (const msg of chatMessages) {
         if (!msg.message.startsWith(FILE_PREFIX)) continue;
 
         try {
-          const info = JSON.parse(
-            msg.message.slice(FILE_PREFIX.length)
-          ) as FileInfo;
+          files.push(
+            JSON.parse(msg.message.slice(FILE_PREFIX.length))
+          );
+        } catch {
+          // Ignore invalid attachment data
+        }
+      }
 
-          const id = info.publicId;
-          if (downloadUrls[id]) continue;
+      for (const info of files) {
+        if (downloadUrls[info.publicId]) continue;
 
+        try {
           const response = await fetch('/api/download', {
             method: 'POST',
             headers: {
@@ -84,7 +160,7 @@ export default function ClassChat({
           if (response.ok && data.downloadUrl && !cancelled) {
             setDownloadUrls((old) => ({
               ...old,
-              [id]: data.downloadUrl,
+              [info.publicId]: data.downloadUrl,
             }));
           }
         } catch (err) {
@@ -98,21 +174,51 @@ export default function ClassChat({
     return () => {
       cancelled = true;
     };
-  }, [chatMessages, token]);
+  }, [history, chatMessages, token, downloadUrls]);
+
+  async function saveToDatabase(
+    messageText: string,
+    attachment?: FileInfo
+  ) {
+    const response = await fetch('/api/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        meetingId: room,
+        messageText,
+        ...(attachment ? { attachment } : {}),
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || 'Message save nahi hua.');
+    }
+
+    setHistory((old) => [...old, data.message]);
+  }
 
   async function sendMessage(e: React.FormEvent) {
     e.preventDefault();
 
     const text = message.trim();
+
     if (!text || isSending || role === 'admin') return;
 
     setError('');
 
     try {
+      await saveToDatabase(text);
       await send(text);
       setMessage('');
-    } catch {
-      setError('Message send nahi hua. Connection check karo.');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Message send nahi hua.'
+      );
     }
   }
 
@@ -162,6 +268,7 @@ export default function ClassChat({
         mimeType: data.file.type,
       };
 
+      await saveToDatabase('', fileInfo);
       await send(FILE_PREFIX + JSON.stringify(fileInfo));
     } catch (err) {
       setError(
@@ -173,10 +280,103 @@ export default function ClassChat({
     }
   }
 
-  function renderMessage(msg: (typeof chatMessages)[number], index: number) {
-    const isOwnMessage = msg.from?.identity === undefined
-      ? false
-      : msg.from.identity.includes(role + '-');
+  function renderFile(info: FileInfo, key: string | number) {
+    const url = downloadUrls[info.publicId];
+    const isImage = info.mimeType.startsWith('image/');
+
+    return (
+      <div className="ott-file-card" key={key}>
+        <div>📎 <b>{info.name}</b></div>
+        <small>{(info.size / 1024).toFixed(1)} KB</small>
+
+        {isImage && url && (
+          <img
+            src={url}
+            alt={info.name}
+            style={{
+              display: 'block',
+              maxWidth: '100%',
+              maxHeight: 180,
+              objectFit: 'contain',
+              marginTop: 8,
+              borderRadius: 8,
+            }}
+          />
+        )}
+
+        {url ? (
+          <a href={url} target="_blank" rel="noreferrer">
+            Open / Download
+          </a>
+        ) : (
+          <small>Preparing secure file link…</small>
+        )}
+      </div>
+    );
+  }
+
+  function renderSavedMessage(msg: SavedMessage) {
+    const isOwnMessage = msg.sender_role === role;
+
+    if (msg.attachment) {
+      return (
+        <div
+          className={`ott-message ${isOwnMessage ? 'own' : ''}`}
+          key={`saved-${msg.id}`}
+        >
+          <small>{msg.sender_name || msg.sender_identity}</small>
+          {renderFile(msg.attachment, `file-${msg.id}`)}
+        </div>
+      );
+    }
+
+    if (msg.message_text.startsWith(FILE_PREFIX)) {
+      try {
+        const info = JSON.parse(
+          msg.message_text.slice(FILE_PREFIX.length)
+        ) as FileInfo;
+
+        return (
+          <div
+            className={`ott-message ${isOwnMessage ? 'own' : ''}`}
+            key={`saved-${msg.id}`}
+          >
+            <small>{msg.sender_name || msg.sender_identity}</small>
+            {renderFile(info, `file-${msg.id}`)}
+          </div>
+        );
+      } catch {
+        return null;
+      }
+    }
+
+    return (
+      <div
+        className={`ott-message ${isOwnMessage ? 'own' : ''}`}
+        key={`saved-${msg.id}`}
+      >
+        <small>{msg.sender_name || msg.sender_identity}</small>
+        <div>{msg.message_text}</div>
+      </div>
+    );
+  }
+
+  function renderLiveMessage(
+    msg: (typeof chatMessages)[number],
+    index: number
+  ) {
+    const identity = msg.from?.identity || '';
+
+    // Hide live messages already saved in Supabase
+    const alreadySaved = history.some(
+      (saved) =>
+        saved.sender_identity === identity &&
+        saved.message_text === msg.message
+    );
+
+    if (alreadySaved) return null;
+
+    const isOwnMessage = identity.includes(role + '-');
 
     if (msg.message.startsWith(FILE_PREFIX)) {
       try {
@@ -184,49 +384,26 @@ export default function ClassChat({
           msg.message.slice(FILE_PREFIX.length)
         ) as FileInfo;
 
-        const url = downloadUrls[info.publicId];
-        const isImage = info.mimeType.startsWith('image/');
-
         return (
-          <div className="ott-file-card" key={msg.id || index}>
-            <div>📎 <b>{info.name}</b></div>
-            <small>{(info.size / 1024).toFixed(1)} KB</small>
-
-            {isImage && url && (
-              <img
-                src={url}
-                alt={info.name}
-                style={{
-                  display: 'block',
-                  maxWidth: '100%',
-                  maxHeight: 180,
-                  objectFit: 'contain',
-                  marginTop: 8,
-                  borderRadius: 8,
-                }}
-              />
-            )}
-
-            {url ? (
-              <a href={url} target="_blank" rel="noreferrer">
-                Open / Download
-              </a>
-            ) : (
-              <small>Preparing secure file link…</small>
-            )}
+          <div
+            className={`ott-message ${isOwnMessage ? 'own' : ''}`}
+            key={`live-${msg.id || index}`}
+          >
+            <small>{msg.from?.name || identity || 'Participant'}</small>
+            {renderFile(info, `live-file-${msg.id || index}`)}
           </div>
         );
       } catch {
-        return <div key={msg.id || index}>Attachment could not be displayed.</div>;
+        return null;
       }
     }
 
     return (
       <div
-        key={msg.id || index}
+        key={`live-${msg.id || index}`}
         className={`ott-message ${isOwnMessage ? 'own' : ''}`}
       >
-        <small>{msg.from?.name || msg.from?.identity || 'Participant'}</small>
+        <small>{msg.from?.name || identity || 'Participant'}</small>
         <div>{msg.message}</div>
       </div>
     );
@@ -236,11 +413,14 @@ export default function ClassChat({
     <aside className="ott-chat">
       <div className="ott-chat-header">
         <b>Class Chat</b>
-        <small>{role === 'admin' ? 'View only' : 'Teacher & Student'}</small>
+        <small>
+          {role === 'admin' ? 'View only' : 'Teacher & Student'}
+        </small>
       </div>
 
       <div className="ott-chat-messages">
-        {chatMessages.map(renderMessage)}
+        {history.map(renderSavedMessage)}
+        {chatMessages.map(renderLiveMessage)}
         <div ref={bottomRef} />
       </div>
 
@@ -255,7 +435,10 @@ export default function ClassChat({
               placeholder="Type a message..."
               disabled={uploading || isSending}
             />
-            <button type="submit" disabled={!message.trim() || isSending}>
+            <button
+              type="submit"
+              disabled={!message.trim() || isSending || uploading}
+            >
               Send
             </button>
           </form>
@@ -268,6 +451,7 @@ export default function ClassChat({
               hidden
               onChange={(e) => uploadFile(e.target.files?.[0])}
             />
+
             <button
               type="button"
               disabled={uploading}
@@ -275,6 +459,7 @@ export default function ClassChat({
             >
               {uploading ? 'Uploading…' : '📎 Attach photo / file'}
             </button>
+
             <small>Maximum file size: 10 MB</small>
           </div>
         </>
