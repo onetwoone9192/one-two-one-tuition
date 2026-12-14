@@ -2,15 +2,67 @@
 'use client';
 
 import {
+  ControlBar,
+  GridLayout,
   LiveKitRoom,
-  VideoConference,
+  ParticipantTile,
   RoomAudioRenderer,
+  useTracks,
 } from '@livekit/components-react';
+import { Track, type Participant } from 'livekit-client';
 
 import '@livekit/components-styles';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import ClassChat from './ClassChat';
+
+function isAdminParticipant(participant: Participant) {
+  if (participant.identity.startsWith('admin-')) return true;
+
+  try {
+    const metadata = JSON.parse(participant.metadata || '{}') as {
+      role?: string;
+    };
+    return metadata.role === 'admin';
+  } catch {
+    return false;
+  }
+}
+
+function ClassroomConference({ role }: { role: string }) {
+  const tracks = useTracks(
+    [Track.Source.Camera, Track.Source.ScreenShare],
+    { onlySubscribed: true }
+  );
+
+  const visibleTracks = tracks.filter(
+    (track) => !isAdminParticipant(track.participant)
+  );
+
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        {visibleTracks.length > 0 ? (
+          <GridLayout tracks={visibleTracks}>
+            <ParticipantTile />
+          </GridLayout>
+        ) : (
+          <div
+            style={{
+              height: '100%',
+              display: 'grid',
+              placeContent: 'center',
+              color: '#eaf1fb',
+            }}
+          >
+            Waiting for class participants…
+          </div>
+        )}
+      </div>
+      {role !== 'admin' && <ControlBar />}
+    </div>
+  );
+}
 
 function RoomInner() {
   const q = useSearchParams();
@@ -103,7 +155,7 @@ function RoomInner() {
         data-lk-theme="default"
         style={{ height: 'calc(100vh - 118px)' }}
       >
-        <VideoConference />
+        <ClassroomConference role={role} />
 
         <RoomAudioRenderer />
 
