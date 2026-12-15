@@ -15,6 +15,7 @@ import '@livekit/components-styles';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import ClassChat from './ClassChat';
+import RecordingControls from './RecordingControls';
 
 function isAdminParticipant(participant: Participant) {
   if (participant.identity.startsWith('admin-')) return true;
@@ -77,6 +78,11 @@ function RoomInner() {
   const [busy, setBusy] = useState(true);
 
   useEffect(() => {
+    const teacherAccessCode =
+      role === 'teacher' ? sessionStorage.getItem('ott_teacher_code') : null;
+    const studentAccessCode =
+      role === 'student' ? sessionStorage.getItem('ott_student_code') : null;
+
     fetch('/api/token', {
       method: 'POST',
       headers: {
@@ -86,6 +92,8 @@ function RoomInner() {
         room: meeting,
         identity: name,
         role,
+        teacherAccessCode,
+        studentAccessCode,
         adminAccessCode:
           role === 'admin'
             ? sessionStorage.getItem('ott_admin_code')
@@ -101,6 +109,8 @@ function RoomInner() {
 
         setToken(d.token);
         setServerUrl(d.url);
+        if (role === 'teacher') sessionStorage.removeItem('ott_teacher_code');
+        if (role === 'student') sessionStorage.removeItem('ott_student_code');
       })
       .catch((e) => setError(e.message))
       .finally(() => setBusy(false));
@@ -140,8 +150,13 @@ function RoomInner() {
       </header>
 
       <div className="notice">
-        Live Class Connection. Participants are informed that AI is monitoring this class. Do not share personal details in class.
+        Live class connection. Authorized admin monitoring may occur. Recording
+        is optional and requires visible notice and every participant&apos;s
+        explicit consent before it starts.
       </div>
+      {role !== 'admin' && (
+        <RecordingControls token={token} meetingId={meeting} role={role} />
+      )}
 
       <LiveKitRoom
         token={token}
@@ -153,7 +168,9 @@ function RoomInner() {
           console.log('LiveKit disconnected:', reason)
         }
         data-lk-theme="default"
-        style={{ height: 'calc(100vh - 118px)' }}
+        style={{
+          height: role === 'admin' ? 'calc(100vh - 118px)' : 'calc(100vh - 180px)',
+        }}
       >
         <ClassroomConference role={role} />
 

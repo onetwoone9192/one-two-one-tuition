@@ -1,118 +1,74 @@
-
 import { NextRequest, NextResponse } from 'next/server';
-import { v2 as cloudinary } from 'cloudinary';
-import { jwtVerify } from 'jose';
+import { Readable } from 'node:stream';
+import { downloadDriveFile } from '../../../lib/googleDrive';
+import {
+  authErrorResponse,
+  verifyParticipant,
+} from '../../../lib/livekitParticipant';
+import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
 
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-});
-
-export async function POST(req: NextRequest) {
+export async function POST(request: NextRequest) {
   try {
-    const key = process.env.LIVEKIT_API_KEY;
-    const secret = process.env.LIVEKIT_API_SECRET;
-
-    if (!key || !secret || !process.env.CLOUDINARY_API_SECRET) {
-      return NextResponse.json(
-        { error: 'Server configuration is incomplete.' },
-        { status: 503 }
-      );
+    const body = await request.json();
+    const fileId = typeof body.fileId === 'string' ? body.fileId : '';
+    if (body.kind !== undefined && !['file', 'recording'].includes(body.kind)) {
+      return NextResponse.json({ error: 'Invalid file type.' }, { status: 400 });
+    }
+    const kind = body.kind === 'recording' ? 'recording' : 'file';
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(fileId)) {
+      return NextResponse.json({ error: 'Invalid file identifier.' }, { status: 400 });
     }
 
-    // Verify classroom participant
-    const authorization = req.headers.get('authorization') || '';
+    const authorization = request.headers.get('authorization') || '';
     const token = authorization.startsWith('Bearer ')
       ? authorization.slice(7)
       : '';
-
     if (!token) {
-      return NextResponse.json(
-        { error: 'Authentication required.' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Classroom authentication required.' }, { status: 401 });
+    }
+    const participant = await verifyParticipant(request);
+
+    const table = kind === 'recording' ? 'lecture_recordings' : 'classroom_files';
+    let query = supabaseAdmin
+      .from(table)
+      .select('drive_file_id, name, mime_type, size_bytes')
+      .eq('id', fileId)
+      .eq('meeting_id', participant.meetingId)
+      .gt('expires_at', new Date().toISOString());
+    if (kind === 'recording') query = query.eq('status', 'available');
+    const { data: file, error } = await query.maybeSingle();
+    if (error) throw error;
+    if (!file) {
+      return NextResponse.json({ error: 'File not found for this meeting.' }, { status: 404 });
     }
 
-    const { payload } = await jwtVerify(
-      token,
-      new TextEncoder().encode(secret),
-      { algorithms: ['HS256'], issuer: key }
+    const driveResponse = await downloadDriveFile(file.drive_file_id);
+    const stream = Readable.toWeb(driveResponse.data) as ReadableStream<Uint8Array>;
+    const safeName = encodeURIComponent(file.name).replace(
+      /['()]/g,
+      (character) =>
+        `%${character.charCodeAt(0).toString(16).toUpperCase()}`
     );
-
-    const grant = payload.video as
-      | { room?: string; roomJoin?: boolean }
-      | undefined;
-
-    let metadata: { role?: string } = {};
-
-    try {
-      metadata = JSON.parse(
-        typeof payload.metadata === 'string' ? payload.metadata : '{}'
-      );
-    } catch {}
-
-    if (
-      !grant?.roomJoin ||
-      !grant.room ||
-      !['teacher', 'student'].includes(metadata.role || '')
-    ) {
-      return NextResponse.json(
-        { error: 'Download permission denied.' },
-        { status: 403 }
-      );
-    }
-
-    const { publicId, resourceType, format } = await req.json();
-
-    if (
-      typeof publicId !== 'string' ||
-      !['image', 'raw'].includes(resourceType) ||
-      typeof format !== 'string' ||
-      !/^[a-zA-Z0-9]{1,10}$/.test(format)
-    ) {
-      return NextResponse.json(
-        { error: 'Invalid file details.' },
-        { status: 400 }
-      );
-    }
-
-    const roomFolder = String(grant.room).replace(
-      /[^a-zA-Z0-9_-]/g,
-      '_'
-    );
-
-    const expectedFolder =
-      `one-two-one-tuition/class-files/${roomFolder}/`;
-
-    if (!publicId.startsWith(expectedFolder)) {
-      return NextResponse.json(
-        { error: 'This file does not belong to your classroom.' },
-        { status: 403 }
-      );
-    }
-
-    const downloadUrl = cloudinary.utils.private_download_url(
-      publicId,
-      format,
-      {
-        resource_type: resourceType,
-        type: 'authenticated',
-      }
-    );
-
-    return NextResponse.json({
-      success: true,
-      downloadUrl,
+    return new Response(stream, {
+      headers: {
+        'Content-Type': file.mime_type,
+        'Content-Length': String(file.size_bytes),
+        'Content-Disposition': `inline; filename*=UTF-8''${safeName}`,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
     });
   } catch (error) {
-    console.error('Secure download failed:', error);
-
-    return NextResponse.json(
-      { error: 'Could not create download link.' },
-      { status: 401 }
-    );
+    const failure = authErrorResponse(error);
+    if (failure.status !== 500) {
+      return NextResponse.json(
+        { error: failure.error },
+        { status: failure.status }
+      );
+    }
+    console.error('Classroom file download failed.');
+    return NextResponse.json({ error: 'File download failed.' }, { status: 500 });
   }
 }

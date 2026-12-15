@@ -6,10 +6,8 @@ import { useChat } from '@livekit/components-react';
 
 type FileInfo = {
   type: 'file';
+  fileId: string;
   name: string;
-  publicId: string;
-  resourceType: 'image' | 'raw';
-  format: string;
   size: number;
   mimeType: string;
 };
@@ -59,6 +57,7 @@ export default function ClassChat({
 
   const fileInput = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const objectUrls = useRef<string[]>([]);
 
   // Load saved messages from Supabase
   useEffect(() => {
@@ -113,7 +112,7 @@ export default function ClassChat({
       const files: FileInfo[] = [];
 
       for (const saved of history) {
-        if (saved.attachment) {
+        if (saved.attachment?.fileId) {
           files.push(saved.attachment);
         } else if (saved.message_text.startsWith(FILE_PREFIX)) {
           try {
@@ -139,7 +138,7 @@ export default function ClassChat({
       }
 
       for (const info of files) {
-        if (downloadUrls[info.publicId]) continue;
+        if (downloadUrls[info.fileId]) continue;
 
         try {
           const response = await fetch('/api/download', {
@@ -148,19 +147,15 @@ export default function ClassChat({
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({
-              publicId: info.publicId,
-              resourceType: info.resourceType,
-              format: info.format,
-            }),
+            body: JSON.stringify({ fileId: info.fileId }),
           });
 
-          const data = await response.json();
-
-          if (response.ok && data.downloadUrl && !cancelled) {
+          if (response.ok && !cancelled) {
+            const objectUrl = URL.createObjectURL(await response.blob());
+            objectUrls.current.push(objectUrl);
             setDownloadUrls((old) => ({
               ...old,
-              [info.publicId]: data.downloadUrl,
+              [info.fileId]: objectUrl,
             }));
           }
         } catch (err) {
@@ -175,6 +170,13 @@ export default function ClassChat({
       cancelled = true;
     };
   }, [history, chatMessages, token, downloadUrls]);
+
+  useEffect(
+    () => () => {
+      objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    },
+    []
+  );
 
   async function saveToDatabase(
     messageText: string,
@@ -261,9 +263,7 @@ export default function ClassChat({
       const fileInfo: FileInfo = {
         type: 'file',
         name: data.file.name,
-        publicId: data.file.publicId,
-        resourceType: data.file.resourceType,
-        format: data.file.format,
+        fileId: data.file.fileId,
         size: data.file.size,
         mimeType: data.file.type,
       };
@@ -281,7 +281,7 @@ export default function ClassChat({
   }
 
   function renderFile(info: FileInfo, key: string | number) {
-    const url = downloadUrls[info.publicId];
+    const url = downloadUrls[info.fileId];
     const isImage = info.mimeType.startsWith('image/');
 
     return (
@@ -309,7 +309,7 @@ export default function ClassChat({
             Open / Download
           </a>
         ) : (
-          <small>Preparing secure file link…</small>
+          <small>Loading file securely…</small>
         )}
       </div>
     );
