@@ -155,10 +155,20 @@ function RoomInner() {
       <main className="loading">
         <h2>Classroom is not configured yet</h2>
         <p>{error}</p>
-        <p>
-          Set the LiveKit values in your .env.local file,
-          then restart the server.
-        </p>
+        {error.includes('Supabase recording authorization') ? (
+          <p>
+            Check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server
+            environment, then apply the storage and recording retention
+            migration. On Vercel, redeploy after updating environment variables.
+          </p>
+        ) : error.includes('LiveKit configuration') ? (
+          <p>
+            Check LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET in the
+            server environment, then restart or redeploy.
+          </p>
+        ) : (
+          <p>Check the server configuration and try again.</p>
+        )}
         <a href="/">Back</a>
       </main>
     );

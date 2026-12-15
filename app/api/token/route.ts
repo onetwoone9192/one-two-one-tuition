@@ -57,8 +57,14 @@ export async function POST(req: NextRequest) {
         .maybeSingle();
 
       if (error) {
+        console.error(
+          'Recording authorization lookup failed; check Supabase credentials and migration.'
+        );
         return NextResponse.json(
-          { error: 'Classroom recording authorization is unavailable.' },
+          {
+            error:
+              'Supabase recording authorization is unavailable. Verify the server credentials and storage migration.',
+          },
           { status: 503 }
         );
       }
