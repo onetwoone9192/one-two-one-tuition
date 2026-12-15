@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    await verifyParticipant(request, meetingId);
+    await verifyParticipant(request, meetingId, { allowAdmin: true });
     const now = new Date().toISOString();
     const { data, error } = await supabaseAdmin
       .from('chat_messages')
@@ -84,6 +84,9 @@ export async function POST(request: NextRequest) {
 
   try {
     const participant = await verifyParticipant(request, meetingId);
+    if (participant.role === 'admin') {
+      return NextResponse.json({ error: 'Admins have read-only chat access.' }, { status: 403 });
+    }
     let attachment: FileAttachment | null = null;
     if (suppliedAttachment) {
       const fileId = (suppliedAttachment as Record<string, unknown>).fileId as string;

@@ -8,7 +8,7 @@ Copy `.env.example` to `.env.local` and set values privately. Do not commit `.en
 
 - `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`: LiveKit project credentials.
 - `ADMIN_ACCESS_CODE`: private admin code.
-- `TEACHER_ACCESS_CODE`, `STUDENT_ACCESS_CODE`: private shared join codes for the corresponding roles. Provide them only to the intended participants.
+- Newly generated Meeting IDs are cryptographically random and are the shared invitation credential for teacher/student access. Share them only with the intended class participants.
 - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`: server-only Supabase credentials. Never use a `NEXT_PUBLIC_` prefix.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_REDIRECT_URI`, `GOOGLE_DRIVE_FOLDER_ID`: OAuth 2.0 access to the private Drive folder.
 - `CRON_SECRET`: random secret used by the scheduled Drive/recording cleanup endpoint.
@@ -52,10 +52,10 @@ LiveKit Egress does not upload directly to Google Drive. Recordings are therefor
 2. Configure a private S3 bucket and credentials with the minimum permissions required for LiveKit Egress to write recordings and for this server to read/delete those temporary objects.
 3. Configure a bucket lifecycle rule to delete staging objects after 7 days, including abandoned uploads. Keep the bucket private and use server-side encryption.
 4. Set the `RECORDING_S3_*` values in the server environment.
-5. Add the deployed `https://YOUR-DEPLOYMENT.example/api/recording/webhook` endpoint to the LiveKit webhook configuration. Use the same LiveKit API key/secret as the server. Ensure `egress_ended` and `participant_joined` events are delivered.
+5. Add the deployed `https://YOUR-DEPLOYMENT.example/api/recording/webhook` endpoint to the LiveKit webhook configuration. Use the same LiveKit API key/secret as the server. Ensure `egress_ended`, `participant_joined`, `participant_left`, and `room_finished` events are delivered.
 6. Configure the Supabase Vault cleanup secrets above so scheduled tasks retry incomplete uploads and delete expired Drive recordings.
 
-Teacher and student must each explicitly consent in the classroom before the teacher can start recording. The server checks signed participant roles and each current participant's consent, blocks new teacher/student tokens while Egress is active, and shows an in-class indicator. A signed `participant_joined` webhook stops Egress if an unconsented teacher/student joins using a previously issued token. Egress targets 640×360 at 24 fps. Recordings are available to participants of that exact meeting and are permanently deleted three days after upload. Failed Drive uploads are retried up to eight times; failed or abandoned temporary objects are removed by the bucket lifecycle rule.
+Teacher and student must each explicitly consent in the classroom before recording starts. When both are connected and consented, the server automatically starts Egress; a signed `participant_joined` webhook also checks readiness and stops Egress if an unconsented teacher/student joins using a previously issued token. The room notice explains recording before the consent control is shown. Recording automatically stops when no teacher/student remains or LiveKit ends the room. Egress targets 640×360 at 24 fps. Recordings are available to participants of that exact meeting and are permanently deleted three days after upload. Failed Drive uploads are retried up to eight times; failed or abandoned temporary objects are removed by the bucket lifecycle rule.
 
 ## Run and verify locally
 
@@ -64,9 +64,9 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-Open the application on two devices. Join as teacher/student with the matching private role codes and same Meeting ID. Send a text message, rejoin from another device, and confirm only that Meeting ID's five-day history appears. Upload an allowed image/document, view/download it in the room, then test a different meeting cannot fetch it.
+Open the application on two devices. Join with names, the same Meeting ID, and the teacher/student roles. The Meeting ID is the participant invitation credential; anyone who obtains it can request a teacher or student token, so distribute it privately. Send a text message, rejoin from another device, and confirm only that Meeting ID's five-day history appears. Upload an allowed image/document, view/download it in the room, then test a different meeting cannot fetch it.
 
-For a real Drive test, configure all Google OAuth values and the private folder, then upload and download an allowed file through the classroom UI. The integration is not considered operational until both operations succeed against the configured Drive account. For recording, also configure Egress, the staging bucket, and its webhook; consent on both devices, start/stop, verify the Drive recording, and confirm it is scoped to the meeting. No end-to-end external service test has been performed by this repository setup.
+For a real Drive test, configure all Google OAuth values and the private folder, then upload and download an allowed file through the classroom UI. The integration is not considered operational until both operations succeed against the configured Drive account. For recording, also configure Egress, the staging bucket, and its webhook; consent on both devices, verify automatic start and stop, then verify the Drive recording and meeting scope. No end-to-end external service test has been performed by this repository setup.
 
 Run local code checks:
 
@@ -77,7 +77,7 @@ npm.cmd run build
 
 ## Security and remaining limits
 
-- Role codes are shared secrets, not per-user accounts. Student and teacher names are user-entered display names; signed identities used for authorization are server-generated.
+- Meeting IDs are shared bearer invitations, not per-user accounts. Anyone with an ID can select teacher or student; generated IDs are high entropy, but user-entered IDs may be guessable. Admin remains protected by `ADMIN_ACCESS_CODE`. Participant display names are user-entered; signed identities are server-generated.
 - Existing Cloudinary-uploaded attachments are not migrated to Drive. New uploads use Drive; existing text history is retained subject to its expiry.
 - Scheduled deletion runs every five minutes, so files/messages are not deleted before expiry but may remain for up to five minutes after the expiry timestamp.
 - Real Drive upload/download and recording tests require the external setup above.

@@ -6,21 +6,14 @@ export default function Home() {
   const [name, setName] = useState('');
   const [meeting, setMeeting] = useState('');
   const [role, setRole] = useState('student');
-  const [teacherAccessCode, setTeacherAccessCode] = useState('');
-  const [studentAccessCode, setStudentAccessCode] = useState('');
 
   function enter() {
     if (!name.trim() || !meeting.trim()) return;
-    if (role === 'teacher') {
-      sessionStorage.setItem('ott_teacher_code', teacherAccessCode);
-    } else if (role === 'student') {
-      sessionStorage.setItem('ott_student_code', studentAccessCode);
-    }
     location.href = `/room?name=${encodeURIComponent(name)}&meeting=${encodeURIComponent(meeting.trim())}&role=${role}`;
   }
 
   function create() {
-    const id = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const id = crypto.randomUUID().toUpperCase();
     setMeeting(id);
     setRole('teacher');
   }
@@ -82,42 +75,10 @@ export default function Home() {
           >
             <option value="student">Student</option>
             <option value="teacher">Teacher</option>
-            <option value="admin">Admin monitor (disclosed)</option>
           </select>
-          {role === 'teacher' && (
-            <>
-              <label htmlFor="teacher-code">Teacher access code</label>
-              <input
-                id="teacher-code"
-                type="password"
-                autoComplete="current-password"
-                value={teacherAccessCode}
-                onChange={(event) => setTeacherAccessCode(event.target.value)}
-                placeholder="Enter teacher access code"
-              />
-            </>
-          )}
-          {role === 'student' && (
-            <>
-              <label htmlFor="student-code">Student access code</label>
-              <input
-                id="student-code"
-                type="password"
-                autoComplete="current-password"
-                value={studentAccessCode}
-                onChange={(event) => setStudentAccessCode(event.target.value)}
-                placeholder="Enter student access code"
-              />
-            </>
-          )}
           <button
             onClick={enter}
-            disabled={
-              !name.trim() ||
-              !meeting.trim() ||
-              (role === 'teacher' && !teacherAccessCode.trim()) ||
-              (role === 'student' && !studentAccessCode.trim())
-            }
+            disabled={!name.trim() || !meeting.trim()}
           >
             Join classroom <span>→</span>
           </button>
@@ -126,8 +87,9 @@ export default function Home() {
             Create a new meeting ID
           </button>
           <small>
-            Student and teacher access require private codes. Admin monitoring
-            is disclosed and access-controlled.
+            Share the Meeting ID only with class participants. Admin access
+            remains code-protected and is disclosed to the class.{' '}
+            <a href="/admin">Open the admin console</a>
           </small>
         </div>
       </section>

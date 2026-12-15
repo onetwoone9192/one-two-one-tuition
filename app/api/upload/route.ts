@@ -64,13 +64,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Classroom authentication required.' }, { status: 401 });
     }
 
+    const participant = await verifyParticipant(request);
+    if (participant.role === 'admin') {
+      return NextResponse.json({ error: 'Admins cannot upload class files.' }, { status: 403 });
+    }
+
     const formData = await request.formData();
     const meetingId = formData.get('room');
     const file = formData.get('file');
     if (typeof meetingId !== 'string' || !meetingId.trim() || meetingId.length > 200) {
       return NextResponse.json({ error: 'Valid Meeting ID is required.' }, { status: 400 });
     }
-    const participant = await verifyParticipant(request, meetingId);
+    if (participant.meetingId !== meetingId.trim()) {
+      return NextResponse.json({ error: 'Meeting ID does not match classroom access.' }, { status: 403 });
+    }
     assertDriveConfigured();
 
     if (!(file instanceof File) || !allowedTypes.has(file.type)) {

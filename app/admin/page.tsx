@@ -17,9 +17,17 @@ type ActiveRoom = {
   participants: Participant[];
 };
 
+type ClassMaterials = {
+  meetingId: string;
+  files: { id: string; name: string; mime_type: string }[];
+  recordings: { id: string; name: string; uploaded_at: string | null }[];
+};
+
 export default function AdminPage() {
   const [code, setCode] = useState('');
   const [rooms, setRooms] = useState<ActiveRoom[]>([]);
+  const [materials, setMaterials] = useState<ClassMaterials[]>([]);
+  const [materialsError, setMaterialsError] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [authorized, setAuthorized] = useState(false);
@@ -44,6 +52,8 @@ export default function AdminPage() {
       }
 
       setRooms(data.rooms || []);
+      setMaterials(data.materials || []);
+      setMaterialsError(data.materialsError || '');
       setAuthorized(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong.');
@@ -52,6 +62,11 @@ export default function AdminPage() {
       setLoading(false);
     }
   }, [code, loading]);
+
+  function openClassMaterials(meetingId: string) {
+    sessionStorage.setItem('ott_admin_code', code);
+    location.href = `/room?name=Admin&meeting=${encodeURIComponent(meetingId)}&role=admin`;
+  }
 
   return (
     <main className="admin-shell">
@@ -66,9 +81,8 @@ export default function AdminPage() {
             <div className="eyebrow">AUTHORIZED CLASS OVERSIGHT</div>
             <h1>Live class monitoring</h1>
             <p>
-              View active rooms and join in disclosed, view-only mode.
-              Teachers and students are informed that authorized admin
-              monitoring may occur.
+              Admin access is disclosed to participants. Moderators may listen
+              and speak; their camera is disabled and their tile is not shown.
             </p>
           </div>
           <span className="admin-shield">♢</span>
@@ -152,19 +166,48 @@ export default function AdminPage() {
                       </span>
                     </div>
 
-                    <button
-                      onClick={() => {
-                        sessionStorage.setItem('ott_admin_code', code);
-                        location.href =
-                          `/room?name=Admin&meeting=${encodeURIComponent(room.name)}&role=admin`;
-                      }}
-                    >
-                      View live class ↗
+                    <button onClick={() => openClassMaterials(room.name)}>
+                      Join disclosed class ↗
                     </button>
                   </article>
                 ))}
               </div>
             )}
+
+            <section aria-label="Class files and recordings">
+              <h2>Class files and recordings</h2>
+              {materialsError ? (
+                <p className="admin-error" role="alert">
+                  {materialsError}
+                </p>
+              ) : materials.length === 0 ? (
+                <p>No unexpired shared files or recordings.</p>
+              ) : (
+                <div className="room-list">
+                  {materials.map((material) => (
+                    <article className="admin-room" key={material.meetingId}>
+                      <div className="room-row">
+                        <b>Meeting: {material.meetingId}</b>
+                        <span>
+                          {material.files.length} files · {material.recordings.length} recordings
+                        </span>
+                      </div>
+                      <ul>
+                        {material.files.map((file) => (
+                          <li key={file.id}>{file.name}</li>
+                        ))}
+                        {material.recordings.map((recording) => (
+                          <li key={recording.id}>{recording.name}</li>
+                        ))}
+                      </ul>
+                      <button onClick={() => openClassMaterials(material.meetingId)}>
+                        Open meeting history and materials ↗
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
 
             <button
               className="admin-logout"
@@ -172,6 +215,7 @@ export default function AdminPage() {
                 setAuthorized(false);
                 setRooms([]);
                 setCode('');
+                sessionStorage.removeItem('ott_admin_code');
               }}
             >
               Lock admin dashboard

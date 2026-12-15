@@ -61,7 +61,7 @@ export default function RecordingControls({
     return () => window.clearInterval(timer);
   }, [loadStatus]);
 
-  async function sendAction(action: 'consent' | 'start' | 'stop') {
+  async function sendAction(action: 'consent' | 'retry') {
     setBusy(true);
     setError('');
     try {
@@ -126,7 +126,6 @@ export default function RecordingControls({
   }
 
   const activeStatus = status.active?.status || '';
-  const isRecording = ['starting', 'recording', 'stopping'].includes(activeStatus);
 
   return (
     <section
@@ -139,8 +138,10 @@ export default function RecordingControls({
       aria-label="Lecture recording controls"
     >
       <p style={{ margin: '0 0 8px' }}>
-        Recording is optional. The teacher can start only after every connected
-        teacher and student gives consent. Recordings are retained for 3 days.
+        Recording starts automatically after the teacher and student have
+        joined and both explicitly consent. If anyone declines, class continues
+        without recording. Recording stops when the class ends and is retained
+        for 3 days.
       </p>
       {status.active && (
         <p role="status" style={{ color: '#ff7777', fontWeight: 700, margin: '4px 0 8px' }}>
@@ -151,7 +152,7 @@ export default function RecordingControls({
               : 'Recording finished; securely transferring it to Drive…'}
         </p>
       )}
-      {!consented ? (
+      {role !== 'admin' && !consented ? (
         <button
           type="button"
           disabled={busy}
@@ -159,32 +160,18 @@ export default function RecordingControls({
         >
           {busy ? 'Saving consent…' : 'I consent to this class being recorded'}
         </button>
-      ) : (
+      ) : role !== 'admin' ? (
         <span role="status">Recording consent saved for this session.</span>
-      )}
-      {role === 'teacher' && (
+      ) : null}
+      {role === 'teacher' && status.lastFailure && (
         <span style={{ marginLeft: 12 }}>
-          {!status.active ? (
-            <button
-              type="button"
-              disabled={!consented || busy}
-              onClick={() => void sendAction('start')}
-            >
-              Start recording
-            </button>
-          ) : activeStatus === 'recording' ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void sendAction('stop')}
-            >
-              Stop recording
-            </button>
-          ) : (
-            <button type="button" disabled>
-              {isRecording ? 'Recording…' : 'Finalizing recording…'}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void sendAction('retry')}
+          >
+            Retry automatic recording
+          </button>
         </span>
       )}
       {error && <p role="alert" style={{ color: '#ffaaaa' }}>{error}</p>}

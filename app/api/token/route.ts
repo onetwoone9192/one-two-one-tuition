@@ -1,6 +1,6 @@
 
 import { timingSafeEqual } from 'node:crypto';
-import { AccessToken } from 'livekit-server-sdk';
+import { AccessToken, TrackSource } from 'livekit-server-sdk';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 
@@ -23,8 +23,6 @@ export async function POST(req: NextRequest) {
       identity,
       role,
       adminAccessCode,
-      teacherAccessCode,
-      studentAccessCode,
     } = await req.json();
 
     if (
@@ -47,40 +45,6 @@ export async function POST(req: NextRequest) {
         { error: 'Invalid role.' },
         { status: 400 }
       );
-    }
-
-    if (role === 'teacher') {
-      const configuredCode = process.env.TEACHER_ACCESS_CODE;
-      if (!configuredCode) {
-        return NextResponse.json(
-          { error: 'Teacher access is not configured.' },
-          { status: 503 }
-        );
-      }
-
-      if (!matchesAccessCode(teacherAccessCode, configuredCode)) {
-        return NextResponse.json(
-          { error: 'Incorrect teacher access code.' },
-          { status: 401 }
-        );
-      }
-    }
-
-    if (role === 'student') {
-      const configuredCode = process.env.STUDENT_ACCESS_CODE;
-      if (!configuredCode) {
-        return NextResponse.json(
-          { error: 'Student access is not configured.' },
-          { status: 503 }
-        );
-      }
-
-      if (!matchesAccessCode(studentAccessCode, configuredCode)) {
-        return NextResponse.json(
-          { error: 'Incorrect student access code.' },
-          { status: 401 }
-        );
-      }
     }
 
     if (role === 'teacher' || role === 'student') {
@@ -151,7 +115,9 @@ export async function POST(req: NextRequest) {
     at.addGrant({
       room: room.trim(),
       roomJoin: true,
-      canPublish: role !== 'admin',
+      canPublish: true,
+      canPublishSources:
+        role === 'admin' ? [TrackSource.MICROPHONE] : undefined,
       canSubscribe: true,
       canPublishData: role !== 'admin',
     });

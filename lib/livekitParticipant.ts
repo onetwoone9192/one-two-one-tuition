@@ -3,11 +3,12 @@ import { jwtVerify } from 'jose';
 import { NextRequest } from 'next/server';
 
 export type ClassroomRole = 'teacher' | 'student';
+export type ViewerRole = ClassroomRole | 'admin';
 
 export type VerifiedParticipant = {
   identity: string;
   name: string;
-  role: ClassroomRole;
+  role: ViewerRole;
   meetingId: string;
 };
 
@@ -23,7 +24,8 @@ export class ParticipantAuthError extends Error {
 
 export async function verifyParticipant(
   request: NextRequest,
-  meetingId?: string
+  meetingId?: string,
+  options: { allowAdmin?: boolean } = {}
 ): Promise<VerifiedParticipant> {
   const authorization = request.headers.get('authorization') || '';
   const token = authorization.startsWith('Bearer ')
@@ -65,7 +67,10 @@ export async function verifyParticipant(
     grant?.roomJoin !== true ||
     !grant.room ||
     (meetingId !== undefined && grant.room !== meetingId) ||
-    !['teacher', 'student'].includes(metadata.role || '')
+    !(
+      ['teacher', 'student'].includes(metadata.role || '') ||
+      (options.allowAdmin && metadata.role === 'admin')
+    )
   ) {
     throw new ParticipantAuthError('Classroom access denied.', 403);
   }
@@ -73,7 +78,7 @@ export async function verifyParticipant(
   return {
     identity: payload.sub,
     name: metadata.displayName || payload.sub,
-    role: metadata.role as ClassroomRole,
+    role: metadata.role as ViewerRole,
     meetingId: grant.room,
   };
 }

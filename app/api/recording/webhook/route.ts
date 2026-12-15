@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { EgressStatus, WebhookReceiver } from 'livekit-server-sdk';
 import {
-  EgressClient,
-  EgressStatus,
-  WebhookReceiver,
-} from 'livekit-server-sdk';
+  maybeStartClassRecording,
+  stopClassRecording,
+  stopRecordingIfClassEnded,
+} from '../../../../lib/recordingManager';
 import { supabaseAdmin } from '../../../../lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
@@ -54,7 +55,19 @@ export async function POST(request: NextRequest) {
       console.error('Could not check recording state for a joining participant.');
       return NextResponse.json({ error: 'Recording state lookup failed.' }, { status: 500 });
     }
-    if (!active?.egress_id) return NextResponse.json({ received: true });
+    if (!active) {
+      try {
+        const recording = await maybeStartClassRecording(
+          meetingId,
+          joined.identity
+        );
+        return NextResponse.json({ received: true, recording: recording.status });
+      } catch {
+        console.error('Automatic recording did not start after a participant joined.');
+        return NextResponse.json({ error: 'Automatic recording start failed.' }, { status: 503 });
+      }
+    }
+    if (!active.egress_id) return NextResponse.json({ received: true });
 
     const { data: consent, error: consentError } = await supabaseAdmin
       .from('recording_consents')
@@ -67,30 +80,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Recording consent lookup failed.' }, { status: 500 });
     }
     if (!consent) {
-      const key = process.env.LIVEKIT_API_KEY;
-      const secret = process.env.LIVEKIT_API_SECRET;
-      const liveKitUrl = process.env.LIVEKIT_URL
-        ?.trim()
-        .replace(/^wss:/i, 'https:')
-        .replace(/^ws:/i, 'http:')
-        .replace(/\/$/, '');
-      if (!key || !secret || !liveKitUrl) {
-        return NextResponse.json({ error: 'Recording stop is not configured.' }, { status: 503 });
-      }
-
       try {
-        await new EgressClient(liveKitUrl, key, secret).stopEgress(active.egress_id);
-        const { error: stopError } = await supabaseAdmin
-          .from('lecture_recordings')
-          .update({ status: 'stopping' })
-          .eq('id', active.id);
-        if (stopError) throw stopError;
+        await stopClassRecording(meetingId);
       } catch {
         console.error('Could not stop recording after an unconsented participant joined.');
         return NextResponse.json({ error: 'Recording could not be stopped.' }, { status: 500 });
       }
     }
     return NextResponse.json({ received: true });
+  }
+
+  if (event.event === 'participant_left' || event.event === 'room_finished') {
+    const meetingId = event.room?.name;
+    if (!meetingId) return NextResponse.json({ received: true });
+    try {
+      if (event.event === 'room_finished') {
+        await stopClassRecording(meetingId);
+      } else {
+        await stopRecordingIfClassEnded(meetingId);
+      }
+      return NextResponse.json({ received: true });
+    } catch {
+      console.error('Automatic recording stop failed when the class ended.');
+      return NextResponse.json({ error: 'Automatic recording stop failed.' }, { status: 500 });
+    }
   }
 
   if (event.event !== 'egress_ended' || !event.egressInfo?.egressId) {

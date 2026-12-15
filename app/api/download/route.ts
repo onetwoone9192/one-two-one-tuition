@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     if (!token) {
       return NextResponse.json({ error: 'Classroom authentication required.' }, { status: 401 });
     }
-    const participant = await verifyParticipant(request);
+    const participant = await verifyParticipant(request, undefined, { allowAdmin: true });
 
     const table = kind === 'recording' ? 'lecture_recordings' : 'classroom_files';
     let query = supabaseAdmin

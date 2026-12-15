@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useChat } from '@livekit/components-react';
 
 type FileInfo = {
@@ -24,6 +24,26 @@ type SavedMessage = {
 };
 
 const FILE_PREFIX = '__OTT_FILE__:';
+
+function messageStyle(senderRole: string, isOwnMessage: boolean): CSSProperties {
+  const colors =
+    senderRole === 'teacher'
+      ? { backgroundColor: '#ffe066', color: '#111111' }
+      : senderRole === 'student'
+        ? { backgroundColor: '#111111', color: '#ffffff' }
+        : { backgroundColor: '#334155', color: '#ffffff' };
+
+  return {
+    ...colors,
+    alignSelf: isOwnMessage ? 'flex-end' : 'flex-start',
+    borderRadius: 12,
+    margin: '4px 0',
+    maxWidth: '90%',
+    overflowWrap: 'anywhere',
+    padding: '9px 12px',
+    whiteSpace: 'pre-wrap',
+  };
+}
 
 const allowedTypes = [
   'image/jpeg',
@@ -317,11 +337,13 @@ export default function ClassChat({
 
   function renderSavedMessage(msg: SavedMessage) {
     const isOwnMessage = msg.sender_role === role;
+    const bubbleStyle = messageStyle(msg.sender_role, isOwnMessage);
 
     if (msg.attachment) {
       return (
         <div
           className={`ott-message ${isOwnMessage ? 'own' : ''}`}
+          style={bubbleStyle}
           key={`saved-${msg.id}`}
         >
           <small>{msg.sender_name || msg.sender_identity}</small>
@@ -339,6 +361,7 @@ export default function ClassChat({
         return (
           <div
             className={`ott-message ${isOwnMessage ? 'own' : ''}`}
+            style={bubbleStyle}
             key={`saved-${msg.id}`}
           >
             <small>{msg.sender_name || msg.sender_identity}</small>
@@ -353,6 +376,7 @@ export default function ClassChat({
     return (
       <div
         className={`ott-message ${isOwnMessage ? 'own' : ''}`}
+        style={bubbleStyle}
         key={`saved-${msg.id}`}
       >
         <small>{msg.sender_name || msg.sender_identity}</small>
@@ -366,6 +390,11 @@ export default function ClassChat({
     index: number
   ) {
     const identity = msg.from?.identity || '';
+    const senderRole = identity.startsWith('teacher-')
+      ? 'teacher'
+      : identity.startsWith('student-')
+        ? 'student'
+        : 'admin';
 
     // Hide live messages already saved in Supabase
     const alreadySaved = history.some(
@@ -387,6 +416,7 @@ export default function ClassChat({
         return (
           <div
             className={`ott-message ${isOwnMessage ? 'own' : ''}`}
+            style={messageStyle(senderRole, isOwnMessage)}
             key={`live-${msg.id || index}`}
           >
             <small>{msg.from?.name || identity || 'Participant'}</small>
@@ -402,6 +432,7 @@ export default function ClassChat({
       <div
         key={`live-${msg.id || index}`}
         className={`ott-message ${isOwnMessage ? 'own' : ''}`}
+        style={messageStyle(senderRole, isOwnMessage)}
       >
         <small>{msg.from?.name || identity || 'Participant'}</small>
         <div>{msg.message}</div>
@@ -414,7 +445,9 @@ export default function ClassChat({
       <div className="ott-chat-header">
         <b>Class Chat</b>
         <small>
-          {role === 'admin' ? 'View only' : 'Teacher & Student'}
+          {role === 'admin'
+            ? 'Read-only chat · moderator audio enabled'
+            : 'Teacher & Student'}
         </small>
       </div>
 

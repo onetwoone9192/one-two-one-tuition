@@ -7,6 +7,7 @@ import {
   LiveKitRoom,
   ParticipantTile,
   RoomAudioRenderer,
+  useParticipants,
   useTracks,
 } from '@livekit/components-react';
 import { Track, type Participant } from 'livekit-client';
@@ -31,10 +32,12 @@ function isAdminParticipant(participant: Participant) {
 }
 
 function ClassroomConference({ role }: { role: string }) {
+  const participants = useParticipants();
   const tracks = useTracks(
     [Track.Source.Camera, Track.Source.ScreenShare],
     { onlySubscribed: true }
   );
+  const adminPresent = participants.some(isAdminParticipant);
 
   const visibleTracks = tracks.filter(
     (track) => !isAdminParticipant(track.participant)
@@ -42,6 +45,22 @@ function ClassroomConference({ role }: { role: string }) {
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      {adminPresent && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            background: '#fff2cc',
+            color: '#3b2f00',
+            fontSize: 14,
+            fontWeight: 600,
+            padding: '8px 14px',
+          }}
+        >
+          An authorized moderator is present and may listen and speak. Their
+          camera is disabled and their video tile is not shown.
+        </div>
+      )}
       <div style={{ flex: 1, minHeight: 0 }}>
         {visibleTracks.length > 0 ? (
           <GridLayout tracks={visibleTracks}>
@@ -60,7 +79,20 @@ function ClassroomConference({ role }: { role: string }) {
           </div>
         )}
       </div>
-      {role !== 'admin' && <ControlBar />}
+      <ControlBar
+        controls={
+          role === 'admin'
+            ? {
+                camera: false,
+                microphone: true,
+                chat: false,
+                screenShare: false,
+                leave: true,
+                settings: false,
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }
@@ -78,10 +110,8 @@ function RoomInner() {
   const [busy, setBusy] = useState(true);
 
   useEffect(() => {
-    const teacherAccessCode =
-      role === 'teacher' ? sessionStorage.getItem('ott_teacher_code') : null;
-    const studentAccessCode =
-      role === 'student' ? sessionStorage.getItem('ott_student_code') : null;
+    const adminAccessCode =
+      role === 'admin' ? sessionStorage.getItem('ott_admin_code') : undefined;
 
     fetch('/api/token', {
       method: 'POST',
@@ -92,12 +122,7 @@ function RoomInner() {
         room: meeting,
         identity: name,
         role,
-        teacherAccessCode,
-        studentAccessCode,
-        adminAccessCode:
-          role === 'admin'
-            ? sessionStorage.getItem('ott_admin_code')
-            : undefined,
+        adminAccessCode,
       }),
     })
       .then(async (r) => {
@@ -109,11 +134,12 @@ function RoomInner() {
 
         setToken(d.token);
         setServerUrl(d.url);
-        if (role === 'teacher') sessionStorage.removeItem('ott_teacher_code');
-        if (role === 'student') sessionStorage.removeItem('ott_student_code');
       })
       .catch((e) => setError(e.message))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        if (role === 'admin') sessionStorage.removeItem('ott_admin_code');
+        setBusy(false);
+      });
   }, [meeting, name, role]);
 
   if (busy) {
@@ -150,27 +176,23 @@ function RoomInner() {
       </header>
 
       <div className="notice">
-        Live class connection. Authorized admin monitoring may occur. Recording
-        is optional and requires visible notice and every participant&apos;s
-        explicit consent before it starts.
+        Live class notice: recording starts automatically after the teacher and
+        student are connected and both explicitly consent. An authorized admin
+        may join, listen, and speak; their video tile is not shown to the class.
       </div>
-      {role !== 'admin' && (
-        <RecordingControls token={token} meetingId={meeting} role={role} />
-      )}
+      <RecordingControls token={token} meetingId={meeting} role={role} />
 
       <LiveKitRoom
         token={token}
         serverUrl={serverUrl}
         connect={true}
         video={role !== 'admin'}
-        audio={role !== 'admin'}
+        audio={true}
         onDisconnected={(reason) =>
           console.log('LiveKit disconnected:', reason)
         }
         data-lk-theme="default"
-        style={{
-          height: role === 'admin' ? 'calc(100vh - 118px)' : 'calc(100vh - 180px)',
-        }}
+        style={{ height: 'calc(100vh - 180px)' }}
       >
         <ClassroomConference role={role} />
 
